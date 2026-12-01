@@ -1,0 +1,87 @@
+name: Build Android APK (Cloud Only)
+
+on:
+  workflow_dispatch: # 手动触发，也可配置 push 自动触发
+
+jobs:
+  build-android:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+
+      - name: Install pnpm
+        run: npm install -g pnpm
+
+      - name: Setup Java JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK & NDK
+        uses: android-actions/setup-android@v3
+        with:
+          ndk-version: '27.3.13750724' # Tauri v2 推荐版本
+
+      - name: Add Rust targets for Android
+        run: |
+          rustup target add aarch64-linux-android
+          rustup target add armv7-linux-androideabi
+          rustup target add i686-linux-android
+          rustup target add x86_64-linux-android
+
+      # ===== 云端自动改造：安装 Tauri 依赖并初始化 =====
+      - name: Install dependencies & initialize Tauri
+        run: |
+          pnpm install
+          # 安装 Tauri CLI 和 API（如果项目未包含）
+          pnpm add -D @tauri-apps/cli @tauri-apps/api
+          # 在 CI 环境中自动初始化 Android 工程
+          npx tauri android init --ci
+
+      # ===== 云端自动改造：根据你的适配需求修改代码 =====
+      # 注意：Tauri 无法直接运行 Node.js 后端，需要将 Electron 主进程逻辑迁移到 Rust 侧。
+      # 以下脚本仅作示意，实际的适配代码需要根据 zyfun 的具体 API 调用情况来编写。
+      - name: Patch project for Tauri Android
+        run: |
+          echo ">>> 开始自动适配代码..."
+          # 示例：替换 Electron API 调用为 Tauri API
+          # sed -i 's/window.electronAPI/window.__TAURI__/g' src/renderer/**/*.vue
+          # 示例：修改 tauri.conf.json 中的 Android 包名等配置
+          # jq '.bundle.android.package = "com.yourname.zyfun"' src-tauri/tauri.conf.json > tmp.json && mv tmp.json src-tauri/tauri.conf.json
+          echo ">>> 代码适配完成。"
+
+      # ===== 构建前端资源 =====
+      - name: Build frontend
+        run: pnpm build
+
+      # ===== 构建并签名 Android APK =====
+      - name: Build & Sign Android APK
+        run: |
+          # 解码 Keystore 并设置签名环境变量
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > android-release.jks
+          export KEYSTORE_PATH="$PWD/android-release.jks"
+          export KEYSTORE_PASSWORD="${{ secrets.ANDROID_KEYSTORE_PASSWORD }}"
+          export KEY_ALIAS="${{ secrets.ANDROID_KEY_ALIAS }}"
+          export KEY_PASSWORD="${{ secrets.ANDROID_KEY_PASSWORD }}"
+          
+          # Tauri 会自动读取上述环境变量进行签名构建
+          npx tauri android build --apk --sign
+
+      # ===== 上传 APK 产物 =====
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: zyfun-android-release
+          path: |
+            src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
