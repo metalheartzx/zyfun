@@ -14,11 +14,10 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      # ===== 1. 环境准备（注意顺序：必须先装 pnpm，再装 Node.js） =====
+      # ===== 1. 环境准备（自动读取 package.json 中的 pnpm 版本） =====
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
-        with:
-          version: 9
+        # 注意：这里不再写 version: 9，避免与 package.json 的 packageManager 冲突
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -45,17 +44,15 @@ jobs:
       - name: Setup Android SDK & NDK
         uses: android-actions/setup-android@v3
         with:
-          ndk-version: '27.3.13750724' # Tauri v2 推荐版本
+          ndk-version: '27.3.13750724'
 
       # ===== 2. 项目初始化与改造 =====
       - name: Install dependencies
         run: pnpm install
 
-      # 自动安装 Tauri CLI（如果 package.json 里没有的话）
       - name: Install Tauri CLI
         run: pnpm add -D @tauri-apps/cli
 
-      # 在 CI 环境中自动初始化 Android 工程（如果项目里还没有 src-tauri/gen）
       - name: Initialize Tauri Android
         run: npx tauri android init --ci
 
@@ -66,22 +63,16 @@ jobs:
       # ===== 4. 配置签名并构建 APK =====
       - name: Build & Sign Android APK
         env:
-          # 从 GitHub Secrets 读取签名信息
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          # 1. 解码 Base64 密钥
           echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android-release.jks
-          
-          # 2. 导出 Tauri 构建所需的环境变量
           export KEYSTORE_PATH="$PWD/android-release.jks"
           export KEYSTORE_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
           export KEY_ALIAS="$ANDROID_KEY_ALIAS"
           export KEY_PASSWORD="$ANDROID_KEY_PASSWORD"
-          
-          # 3. 编译并签名 APK
           npx tauri android build --apk --sign
 
       # ===== 5. 上传生成的 APK =====
