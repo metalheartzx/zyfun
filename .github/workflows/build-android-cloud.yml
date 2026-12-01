@@ -16,6 +16,8 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
+        with:
+          run_install: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -33,29 +35,34 @@ jobs:
           rustup target add i686-linux-android
           rustup target add x86_64-linux-android
 
-      # ===== 修复 1：升级 Java 到 v5 =====
       - name: Setup Java JDK
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
 
-      # ===== 修复 2：基础 SDK 安装，移除无效的 ndk-version 参数 =====
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      # ===== 修复 3：通过 sdkmanager 手动安装 NDK =====
       - name: Install NDK
         run: |
           yes | sdkmanager --licenses > /dev/null
           sdkmanager --install "ndk;27.3.13750724"
 
-      # ===== 项目初始化与改造 =====
       - name: Install dependencies
-        run: pnpm install
+        run: pnpm install --no-frozen-lockfile
 
-      - name: Install Tauri CLI
-        run: pnpm add -D @tauri-apps/cli
+      # ===== 云端自动生成 Tauri 后端骨架 =====
+      - name: Init Tauri Backend (Auto)
+        run: |
+          npx tauri init \
+            --app-name "zyfun" \
+            --window-title "zyfun" \
+            --frontend-dist "../dist" \
+            --dev-url "http://localhost:1420" \
+            --before-dev-command "pnpm dev" \
+            --before-build-command "pnpm build" \
+            --ci
 
       - name: Initialize Tauri Android
         run: npx tauri android init --ci
@@ -63,7 +70,6 @@ jobs:
       - name: Build frontend
         run: pnpm build
 
-      # ===== 构建签名 APK =====
       - name: Build & Sign Android APK
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
